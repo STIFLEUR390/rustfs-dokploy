@@ -1,0 +1,66 @@
+services:
+  rustfs:
+    image: rustfs/rustfs:${RUSTFS_TAG:-latest}
+    restart: unless-stopped
+    command: /data
+    volumes:
+      - rustfs-data:/data
+    environment:
+      - RUSTFS_ACCESS_KEY=${RUSTFS_ACCESS_KEY}
+      - RUSTFS_SECRET_KEY=${RUSTFS_SECRET_KEY}
+      - RUSTFS_ADDRESS=0.0.0.0:9000
+      - RUSTFS_CONSOLE_ADDRESS=0.0.0.0:9001
+      - RUSTFS_CONSOLE_ENABLE=true
+      - RUSTFS_REGION=${RUSTFS_REGION:-us-east-1}
+      - RUSTFS_OBS_ENVIRONMENT=production
+      - RUSTFS_OBS_LOGGER_LEVEL=${RUSTFS_OBS_LOGGER_LEVEL:-info}
+      - RUSTFS_CORS_ALLOWED_ORIGINS=${RUSTFS_CORS_ALLOWED_ORIGINS:-}
+      - RUSTFS_CONSOLE_CORS_ALLOWED_ORIGINS=${RUSTFS_CONSOLE_CORS_ALLOWED_ORIGINS:-*}
+    ports:
+      - "9000"
+      - "9001"
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://127.0.0.1:9000/health"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 40s
+    logging:
+      driver: json-file
+      options:
+        max-size: "20m"
+        max-file: "3"
+    networks:
+      - dokploy-network
+    labels:
+      - com.centurylinklabs.watchtower.enable=${WATCHTOWER_ENABLED:-true}
+      # API S3
+      - traefik.enable=true
+      - traefik.docker.network=dokploy-network
+      - traefik.http.routers.rustfs-api.rule=Host(`${STORAGE_API_DOMAIN}`)
+      - traefik.http.routers.rustfs-api.entrypoints=websecure
+      - traefik.http.routers.rustfs-api.tls.certresolver=letsencrypt
+      - traefik.http.services.rustfs-api.loadbalancer.server.port=9000
+      # Console
+      - traefik.http.routers.rustfs-console.rule=Host(`${STORAGE_CONSOLE_DOMAIN}`)
+      - traefik.http.routers.rustfs-console.entrypoints=websecure
+      - traefik.http.routers.rustfs-console.tls.certresolver=letsencrypt
+      - traefik.http.services.rustfs-console.loadbalancer.server.port=9001
+
+  watchtower:
+    image: nickfedor/watchtower:latest
+    restart: unless-stopped
+    environment:
+      TZ: Europe/Paris
+      WATCHTOWER_LABEL_ENABLE: "true"
+      WATCHTOWER_CLEANUP: "true"
+      WATCHTOWER_SCHEDULE: "0 0 1 * * *"
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock
+
+volumes:
+  rustfs-data:
+
+networks:
+  dokploy-network:
+    external: true
